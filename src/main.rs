@@ -10,6 +10,8 @@ mod config;
 mod launcher;
 mod paths;
 mod ui;
+mod wine;
+mod wrappers;
 
 use std::path::PathBuf;
 

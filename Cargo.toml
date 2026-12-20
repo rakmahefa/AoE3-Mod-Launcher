@@ -30,6 +30,11 @@ toml = "1"
 # the XDG spec. Used by src/paths.rs.
 dirs = "7"
 
+# libc: only for kill(2) — SIGTERM to the launched process group so the Kill
+# button takes down wrappers, wine and the game together (std has no
+# process-group kill). See src/launcher.rs.
+libc = "0.2"
+
 [profile.release]
 strip = true
 lto = "thin"
