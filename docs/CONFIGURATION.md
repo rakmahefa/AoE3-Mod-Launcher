@@ -6,10 +6,11 @@ The Linux launcher keeps everything in **one TOML file**:
 ~/.config/aoe3-mod-launcher/config.toml      (or $XDG_CONFIG_HOME/aoe3-mod-launcher/config.toml)
 ```
 
-The file is human-editable, autosaved by the launcher (atomic write + rename)
-and reloaded when it changes on disk. Unknown keys are preserved, not
-dropped, so hand-added comments survive launcher saves where TOML
-serialization allows.
+The file is human-editable. The launcher autosaves it (atomic write +
+rename) and reloads it when it changes on disk — hand edits in an editor
+are picked up live. On save the file is **regenerated** from the in-memory
+model: values survive, hand-added comments and unknown keys do not
+(serde round-trip; a documented tradeoff of this port).
 
 ## Top-level shape
 
@@ -20,7 +21,7 @@ default_profile = "wol"        # profile opened at startup
 log_lines = 2000                # max lines kept in the live output pane
 
 [profiles.wol]                 # "wol" = the profile id (stable key)
-
+display_name = "Wars of Liberty"  # shown in the UI; empty → the id is shown
 # --- entry 1: executable -----------------------------------------------
 [profiles.wol.game]
 executable = "/home/user/Games/AoE3-WoL/age3y.exe"
@@ -51,6 +52,15 @@ A profile needs at least `game.executable` and `wine.prefix` to launch;
 everything else has a default.
 
 ## Reference
+
+### `[profiles.<id>]` — the profile
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `display_name` | string | `""` | Human-friendly name shown in the UI. Empty → the UI displays the profile id. Renaming (M5) changes only this, never the id/key |
+
+Profile ids (the `[profiles.<id>]` keys) are `[a-z0-9_-]+`, unique, immutable
+once created — the id is the stable key.
 
 ### `[profiles.<id>.game]` — the executable entry
 
@@ -105,11 +115,13 @@ style keys stay literal).
 
 ## Validation rules
 
-- `game.executable` must exist and be a file → **error** at launch, warning
-  (yellow path text) in the UI while editing.
-- `wine.prefix` must be a directory (or creatable when `auto_create_prefix`).
-- Profile ids are `[a-z0-9_-]+`, unique, immutable once created (the id is the
-  stable key; renaming only changes `display_name`).
+- `game.executable` empty → **error** (profile never configured); set but
+  no file exists there (after `~` expansion) → warning (yellow path text
+  in the UI), launch-time error.
+- `wine.prefix` empty → **error**; set but no directory exists → warning
+  (prefix creation in M4 can fix this when `auto_create_prefix` is on).
+- `default_profile` pointing at a profile that does not exist → warning
+  (the UI falls back to the first profile, sorted by id).
 - The active profile is never deleted without a confirm dialog; deleting
   removes the profile (and its settings) but never any game files.
 

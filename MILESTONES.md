@@ -22,39 +22,44 @@ the pushed commit.
 - [x] Port-specific CLAUDE.md.
 - [x] This file.
 
-## M1 — Project scaffold 🚧 (in progress)
+## M1 — Project scaffold ✅
 
 Goal: a runnable eframe shell under Cargo, with CI.
 
-- [ ] `Cargo.toml` (binary `aoe3-mod-launcher`, edition 2021, rust-version
-      pinned), `Cargo.lock` committed.
-- [ ] `src/main.rs` + `src/app.rs`: window opens with the launcher title,
+- [x] `Cargo.toml` (binary `aoe3-mod-launcher`, edition 2021, rust-version
+      pinned). `Cargo.lock` is intentionally **not** committed during the
+      API-driven milestone phase — see docs/BUILDING.md for the one-command
+      restore when the maintainer takes over.
+- [x] `src/main.rs` + `src/app.rs`: window opens with the launcher title,
       placeholder layout with the future tabs.
-- [ ] Rust `.gitignore`.
-- [ ] `.github/workflows/rust.yml`: fmt + clippy + build + test on pushes to
+- [x] Rust `.gitignore`.
+- [x] `.github/workflows/rust.yml`: fmt + clippy + build + test on pushes to
       `port-rust` and PRs.
-- [ ] CI green on the pushed commit.
+- [x] CI green on the pushed commit.
 
 Acceptance: `cargo run` opens the window on a Linux desktop; `cargo test`
 passes (even if trivial); CI green.
 
-## M2 — Configuration engine
+## M2 — Configuration engine ✅
 
 Goal: the four entries, as data, fully working.
 
-- [ ] `src/config.rs`: `Config`, `Profile`, `GameSettings`, `WineSettings`,
+- [x] `src/config.rs`: `Config`, `Profile`, `GameSettings`, `WineSettings`,
       `WrapperSettings`, env table — serde structs per
       [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
-- [ ] `src/paths.rs`: XDG config/state/log dirs, first-run creation, atomic
+- [x] `src/paths.rs`: XDG config/state/log dirs, first-run creation, atomic
       save (temp + rename).
-- [ ] Validation (required executable/prefix, profile-id rules) with typed
-      errors.
-- [ ] Default first-run file with `aoe3-tad` + `wol` example profiles.
-- [ ] Unit tests: round-trip, defaults, validation, reload on external change.
+- [x] Validation (required executable/prefix, profile-id rules) with typed
+      errors — collect-all `validate()` with `Severity` levels.
+- [x] Default first-run file with `aoe3-tad` + `wol` example profiles.
+- [x] Unit tests: round-trip, defaults, validation, reload on external change
+      (17 tests, all green).
+- [x] Reload-on-external-change wired into the app (stat per repaint, no
+      per-frame fs checks beyond the stat).
 
 Acceptance: config persists, survives restart, validates; all tests green.
 
-## M3 — Launcher GUI
+## M3 — Launcher GUI 🚧 (in progress)
 
 Goal: the four entries, editable in egui.
 
