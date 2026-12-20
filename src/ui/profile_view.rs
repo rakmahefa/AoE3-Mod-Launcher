@@ -2,10 +2,12 @@
 //!
 //! Sections follow [docs/CONFIGURATION.md](../../docs/CONFIGURATION.md)
 //! exactly: **game** (executable), **wine** (prefix), **wrappers**,
-//! **environment** (the `KEY=VALUE` table). Each section renders its own
-//! slice of the validation snapshot right below the fields, so feedback is
-//! live. Everything is plain immediate-mode editing of the in-memory
-//! [`Profile`]; the caller (app) persists on change (write-through).
+//! **environment** (the `KEY=VALUE` table). Above them sits the M5 name
+//! field (renaming = editing `display_name`; the profile id never
+//! changes). Each section renders its own slice of the validation
+//! snapshot right below the fields, so feedback is live. Everything is
+//! plain immediate-mode editing of the in-memory [`Profile`]; the
+//! caller (app) persists on change (write-through).
 
 use eframe::egui;
 
@@ -14,13 +16,45 @@ use crate::ui::strings;
 
 /// Shows the four sections for one profile. Returns `true` when anything
 /// changed — the caller then saves (write-through) and revalidates.
-pub fn show(ui: &mut egui::Ui, profile: &mut Profile, issues: &[ValidationIssue]) -> bool {
+pub fn show(
+    ui: &mut egui::Ui,
+    profile_id: &str,
+    profile: &mut Profile,
+    issues: &[ValidationIssue],
+) -> bool {
     let mut dirty = false;
 
+    dirty |= name_section(ui, profile_id, profile);
     dirty |= game_section(ui, profile, issues);
     dirty |= wine_section(ui, profile, issues);
     dirty |= wrappers_section(ui, profile);
     dirty |= environment_section(ui, profile);
+
+    dirty
+}
+
+// ---------------------------------------------------------------------------
+// Section 0 — display name (M5 rename)
+// ---------------------------------------------------------------------------
+
+fn name_section(ui: &mut egui::Ui, profile_id: &str, profile: &mut Profile) -> bool {
+    let mut dirty = false;
+
+    // The Library name — the only thing "rename" ever changes.
+    let mut name = profile.display_name.clone();
+    ui.horizontal(|ui| {
+        ui.label(strings::LABEL_DISPLAY_NAME);
+        ui.add(
+            egui::TextEdit::singleline(&mut name)
+                .hint_text(strings::HINT_DISPLAY_NAME)
+                .desired_width(ui.available_width()),
+        );
+    });
+    if name != profile.display_name {
+        profile.display_name = name;
+        dirty = true;
+    }
+    ui.label(egui::RichText::new(strings::note_display_name(profile_id)).weak());
 
     dirty
 }

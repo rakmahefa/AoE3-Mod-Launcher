@@ -110,19 +110,35 @@ the right argv/env/cwd (Xvfb GUI run: Launch button → live log →
 "Exited with code 0"; the state log file captures the whole stream,
 mangohud banner included).
 
-## M5 — Profile management UX 🚧 (in progress)
+## M5 — Profile management UX ✅
 
 Goal: profiles behave like the Windows launcher's mod list.
 
-- [ ] `src/mods.rs`: add / rename (display name) / clone / remove profiles
-      (confirm dialog, never touches game files).
-- [ ] Import from folder: point at a mod folder → prefill executable
-      (`age3y.exe` probe), propose a fresh prefix path.
-- [ ] Per-profile status: last launched timestamp, running indicator.
-- [ ] Default profile on startup; profile switcher in Library.
+- [x] `src/mods.rs`: add / clone / remove profiles (confirm dialog,
+      never touches game files). Rename is editing `display_name` in the
+      editor — the id (TOML key) stays immutable, as documented.
+- [x] Import from folder: point at a mod folder → prefill executable
+      (`age3y.exe` probe, `age3x.exe`/`age3.exe` fallbacks,
+      case-insensitive), propose a fresh prefix path
+      (`~/.wine-aoe3-<id>`, `~`-relative).
+- [x] Per-profile status: `last_launched` timestamp (persisted in
+      config.toml, stamped on every successful Launch, shown as
+      "last launched … ago") and a running indicator in the Library
+      (the row mark turns ▶, every Launch button is inert while a
+      launch is up).
+- [x] Default profile on startup ("Set as default" per row, hidden for
+      the current default) and profile switcher in Library (row click
+      opens the editor; the row Launch follows the launch into Settings
+      so the live output is on screen).
 
-Acceptance: a new profile can be created end-to-end from the GUI and
-launched.
+Acceptance: verified — a profile was created end-to-end from the GUI
+("Import from folder": the probed `age3y.exe` was prefilled, a fresh
+prefix proposed) and launched from the Library row: the fake wine chain
+ran it ("Exited with code 0", live output, `$XDG_STATE_HOME` log file,
+`last_launched` stamped); removal asked for confirmation and persisted
+(Xvfb + xdotool run) — 63 tests green. The Rust CI workflow
+(`.github/workflows/rust.yml`, promised by M1 but never committed until
+now) lands with this milestone.
 
 ## M6 — Packaging & first release
 

@@ -58,6 +58,7 @@ everything else has a default.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `display_name` | string | `""` | Human-friendly name shown in the UI. Empty → the UI displays the profile id. Renaming (M5) changes only this, never the id/key |
+| `last_launched` | integer (unix seconds) | *(absent)* | Launcher-managed bookkeeping (M5): stamped on every successful Launch, shown in the Library as "last launched … ago". Absent = never launched. Not meant for hand editing — hand-set values are overwritten by the next Launch |
 
 Profile ids (the `[profiles.<id>]` keys) are `[a-z0-9_-]+`, unique, immutable
 once created — the id is the stable key.

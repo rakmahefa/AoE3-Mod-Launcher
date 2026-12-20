@@ -678,6 +678,7 @@ mod tests {
     fn full_profile() -> Profile {
         Profile {
             display_name: "Wars of Liberty".to_owned(),
+            last_launched: None,
             game: GameSettings {
                 executable: "/games/aoe3-wol/age3y.exe".into(),
                 args: vec!["-novsync".to_owned()],
@@ -921,6 +922,7 @@ mod tests {
         fn profile(&self, wrappers: WrapperSettings, env: BTreeMap<String, String>) -> Profile {
             Profile {
                 display_name: "Test".to_owned(),
+                last_launched: None,
                 game: GameSettings {
                     executable: self.game_dir.join("age3y.exe"),
                     args: vec!["-novsync".to_owned()],

@@ -15,7 +15,10 @@ use eframe::egui;
 
 use crate::config::{Config, LoadedConfig, ValidationIssue};
 use crate::launcher::{self, ActiveLaunch, LaunchOptions, Phase};
+use crate::mods;
+use crate::ui::dialogs::{self, Dialog, DialogAction};
 use crate::ui::launch_view::{self, LaunchAction};
+use crate::ui::library_view::{self, LibraryAction};
 use crate::ui::{profile_view, strings};
 
 /// The selected main tab.
@@ -58,6 +61,11 @@ pub struct LauncherApp {
     active_launch: Option<ActiveLaunch>,
     /// Launch-time error (resolve/spawn failure) — red line above the log.
     launch_error: Option<String>,
+    /// The open profile-management dialog, if any (M5).
+    dialog: Dialog,
+    /// A refused profile operation (e.g. clone after an external edit) —
+    /// red line in the Library until the next successful action.
+    action_error: Option<String>,
 }
 
 impl LauncherApp {
@@ -79,6 +87,8 @@ impl LauncherApp {
             selected_profile: None,
             active_launch: None,
             launch_error: None,
+            dialog: Dialog::None,
+            action_error: None,
         }
     }
 
@@ -170,66 +180,206 @@ impl eframe::App for LauncherApp {
             Tab::Settings => self.settings(ui),
             Tab::About => self.about(ui),
         });
+
+        // M5 dialogs (new / import / remove) float above the body. The
+        // profile ids are collected first: the dialog validates against
+        // them while borrowing `self.dialog` mutably.
+        let ids: Vec<String> = self
+            .loaded
+            .as_ref()
+            .map(|loaded| loaded.config.profiles.keys().cloned().collect())
+            .unwrap_or_default();
+        let action = dialogs::show(ui, &mut self.dialog, &ids);
+        self.handle_dialog_action(action);
     }
 }
 
 impl LauncherApp {
-    /// Library: the profile list — click a row to edit it in Settings.
+    /// Library: the profile list (M5 — new / import / clone / remove /
+    /// set-default / quick-launch), rendered by [`library_view`]; the
+    /// action is handled after rendering so the config borrow ends first.
     fn library(&mut self, ui: &mut egui::Ui) {
-        ui.heading(strings::TAB_LIBRARY);
-        ui.add_space(8.0);
-
-        if let Some(err) = &self.config_error {
-            ui.colored_label(egui::Color32::RED, strings::config_error(err));
-            ui.add_space(4.0);
-        }
-
-        match &self.loaded {
+        let action = match self.loaded.as_ref() {
             Some(loaded) => {
-                let active = loaded.config.active_profile_id();
-                ui.label(strings::profile_count(loaded.config.profiles.len()));
-                ui.add_space(6.0);
-
-                for (id, profile) in &loaded.config.profiles {
-                    let name = if profile.display_name.is_empty() {
-                        id.as_str()
-                    } else {
-                        profile.display_name.as_str()
-                    };
-
-                    // Issue marker for this profile: blocking > warning > clean.
-                    let blocking = self
-                        .issues
-                        .iter()
-                        .any(|i| i.is_blocking() && i.profile.as_deref() == Some(id.as_str()));
-                    let warning = !blocking
-                        && self
-                            .issues
-                            .iter()
-                            .any(|i| i.profile.as_deref() == Some(id.as_str()));
-                    let (marker, color) = if blocking {
-                        (strings::MARK_BLOCKING, egui::Color32::RED)
-                    } else if warning {
-                        (strings::MARK_WARNINGS, egui::Color32::YELLOW)
-                    } else {
-                        (strings::MARK_CLEAN, egui::Color32::GREEN)
-                    };
-
-                    ui.horizontal(|ui| {
-                        ui.colored_label(color, marker);
-                        let line = strings::profile_line(name, id, Some(id) == active.as_ref());
-                        if ui.selectable_label(false, line).clicked() {
-                            self.selected_profile = Some(id.clone());
-                            self.tab = Tab::Settings;
-                        }
-                    });
-                }
-
-                ui.add_space(6.0);
-                ui.label(strings::NOTE_LIBRARY_CLICK);
+                let running = self
+                    .active_launch
+                    .as_ref()
+                    .filter(|launch| !matches!(launch.phase(), Phase::Done { .. }))
+                    .map(|launch| launch.profile_id.clone());
+                library_view::show(
+                    ui,
+                    &loaded.config,
+                    &self.issues,
+                    running.as_deref(),
+                    self.config_error.as_deref(),
+                    self.action_error.as_deref(),
+                )
             }
             None => {
                 ui.colored_label(egui::Color32::RED, strings::CONFIG_UNAVAILABLE);
+                LibraryAction::Nothing
+            }
+        };
+        self.handle_library_action(action);
+    }
+
+    /// Starts a launch for `profile_id` — shared by the Settings Launch
+    /// button and the Library row button (M5). Returns `true` when the
+    /// launch started: the caller then saves, because a successful launch
+    /// stamps `last_launched`.
+    fn start_launch(&mut self, loaded: &mut LoadedConfig, profile_id: &str) -> bool {
+        // One launch at a time (M4 scope); the buttons are inert while a
+        // launch is up — belt and braces.
+        let busy = self
+            .active_launch
+            .as_ref()
+            .is_some_and(|launch| !matches!(launch.phase(), Phase::Done { .. }));
+        if busy {
+            return false;
+        }
+        let Some(profile) = loaded.config.profiles.get(profile_id) else {
+            return false;
+        };
+        let options = LaunchOptions {
+            path: None, // real launches use the process PATH
+            log_lines: loaded.config.ui.log_lines,
+            log_dir: crate::paths::logs_dir(),
+        };
+        match launcher::start(profile_id, profile, &options) {
+            Ok(launch) => {
+                self.active_launch = Some(launch);
+                self.launch_error = None;
+                if let Some(profile) = loaded.config.profiles.get_mut(profile_id) {
+                    profile.last_launched = Some(mods::now_unix());
+                }
+                true
+            }
+            Err(e) => {
+                self.launch_error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    /// Performs a Library request. Every mutation goes through [`mods`]
+    /// (typed errors, never a filesystem touch) and the write-through
+    /// save.
+    fn handle_library_action(&mut self, action: LibraryAction) {
+        match action {
+            LibraryAction::Nothing => {}
+            LibraryAction::OpenInEditor(id) => {
+                self.selected_profile = Some(id);
+                self.tab = Tab::Settings;
+            }
+            LibraryAction::Launch(id) => {
+                let mut started = false;
+                if let Some(mut loaded) = self.loaded.take() {
+                    started = self.start_launch(&mut loaded, &id);
+                    self.loaded = Some(loaded);
+                }
+                if started {
+                    self.action_error = None;
+                    self.save_and_refresh();
+                }
+                // Follow the launch: switch to the profile so the live
+                // output is on screen.
+                self.selected_profile = Some(id);
+                self.tab = Tab::Settings;
+            }
+            LibraryAction::MakeDefault(id) => {
+                if let Some(mut loaded) = self.loaded.take() {
+                    loaded.config.default_profile = Some(id);
+                    self.loaded = Some(loaded);
+                    self.action_error = None;
+                    self.save_and_refresh();
+                }
+            }
+            LibraryAction::Clone(id) => {
+                if let Some(mut loaded) = self.loaded.take() {
+                    match mods::clone_profile(&mut loaded.config, &id) {
+                        Ok(new_id) => {
+                            self.action_error = None;
+                            self.selected_profile = Some(new_id);
+                            self.tab = Tab::Settings;
+                            self.loaded = Some(loaded);
+                            self.save_and_refresh();
+                        }
+                        Err(e) => {
+                            self.action_error = Some(e.to_string());
+                            self.loaded = Some(loaded);
+                        }
+                    }
+                }
+            }
+            LibraryAction::Remove(id) => {
+                let name = self
+                    .loaded
+                    .as_ref()
+                    .and_then(|loaded| loaded.config.profiles.get(&id))
+                    .map(|profile| profile.display_name.clone())
+                    .unwrap_or_default();
+                self.dialog = Dialog::remove(&id, &name);
+            }
+            LibraryAction::NewProfile => self.dialog = Dialog::new_profile(),
+            LibraryAction::ImportFolder => self.dialog = Dialog::import_folder(),
+        }
+    }
+
+    /// Performs a dialog request (M5). Create/Remove succeed → the dialog
+    /// closes and the config persists; a refusal keeps the dialog open
+    /// with the error written back into the form.
+    fn handle_dialog_action(&mut self, action: DialogAction) {
+        match action {
+            DialogAction::Nothing => {}
+            DialogAction::Close => self.dialog = Dialog::None,
+            DialogAction::Create { id, name, folder } => {
+                let Some(mut loaded) = self.loaded.take() else {
+                    return;
+                };
+                let result = match &folder {
+                    Some(folder) => {
+                        mods::import_from_folder(&mut loaded.config, &id, &name, folder)
+                    }
+                    None => mods::add_profile(&mut loaded.config, &id, &name),
+                };
+                match result {
+                    Ok(()) => {
+                        self.dialog = Dialog::None;
+                        self.action_error = None;
+                        self.selected_profile = Some(id);
+                        self.tab = Tab::Settings;
+                        self.loaded = Some(loaded);
+                        self.save_and_refresh();
+                    }
+                    Err(e) => {
+                        self.loaded = Some(loaded);
+                        self.dialog.set_error(e.to_string());
+                    }
+                }
+            }
+            DialogAction::Remove { id } => {
+                let Some(mut loaded) = self.loaded.take() else {
+                    return;
+                };
+                match mods::remove_profile(&mut loaded.config, &id) {
+                    Ok(()) => {
+                        // Stop editing a profile that no longer exists.
+                        if self.selected_profile.as_deref() == Some(id.as_str()) {
+                            self.selected_profile = None;
+                        }
+                        self.dialog = Dialog::None;
+                        self.action_error = None;
+                        self.loaded = Some(loaded);
+                        self.save_and_refresh();
+                    }
+                    Err(e) => {
+                        // The profile vanished (external edit) — nothing
+                        // to confirm anymore; the Library says what happened.
+                        self.dialog = Dialog::None;
+                        self.action_error = Some(e.to_string());
+                        self.loaded = Some(loaded);
+                    }
+                }
             }
         }
     }
@@ -291,7 +441,7 @@ impl LauncherApp {
                         .filter(|i| i.profile.as_deref() == Some(selected.as_str()))
                         .cloned()
                         .collect();
-                    let dirty = profile_view::show(ui, profile, &profile_issues);
+                    let dirty = profile_view::show(ui, &selected, profile, &profile_issues);
                     let action =
                         launch_view::show(ui, &selected, profile, self.active_launch.as_ref());
                     (dirty, action)
@@ -305,40 +455,21 @@ impl LauncherApp {
 
         // Handle the launch action while `loaded` is still a local — the
         // engine needs the profile data.
-        match action {
-            LaunchAction::Start => {
-                let busy = self
-                    .active_launch
-                    .as_ref()
-                    .is_some_and(|l| !matches!(l.phase(), Phase::Done { .. }));
-                if busy {
-                    // The button is disabled while busy; belt and braces.
-                } else if let Some(profile) = loaded.config.profiles.get(&selected) {
-                    let options = LaunchOptions {
-                        path: None, // real launches use the process PATH
-                        log_lines: loaded.config.ui.log_lines,
-                        log_dir: crate::paths::logs_dir(),
-                    };
-                    match launcher::start(&selected, profile, &options) {
-                        Ok(launch) => {
-                            self.active_launch = Some(launch);
-                            self.launch_error = None;
-                        }
-                        Err(e) => self.launch_error = Some(e.to_string()),
-                    }
-                }
-            }
+        let started = match action {
+            LaunchAction::Start => self.start_launch(&mut loaded, &selected),
             LaunchAction::Kill => {
                 if let Some(launch) = self.active_launch.as_mut() {
                     launch.kill();
                 }
+                false
             }
-            LaunchAction::Nothing => {}
-        }
+            LaunchAction::Nothing => false,
+        };
 
         self.loaded = Some(loaded);
 
-        if dirty {
+        // A launch stamps `last_launched` — persist like any edit.
+        if dirty || started {
             self.save_and_refresh();
         }
         if let Some(err) = &self.config_error {

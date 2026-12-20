@@ -19,7 +19,7 @@ pub const TAB_ABOUT: &str = "About";
 pub const MARK_ACTIVE: &str = "• active";
 
 pub const NOTE_LIBRARY_CLICK: &str =
-    "Click a profile to edit its four entries (executable, Wine prefix, wrappers, env vars).";
+    "Click a profile to edit its four entries — or use the row buttons to launch, clone, set the startup default or remove it.";
 
 pub const PLACEHOLDER_ABOUT: &str = "AoE3 Mod Launcher — Linux port.\n\
 Rust + egui; the game runs through Wine.\n\
@@ -102,6 +102,37 @@ pub const MARK_WARNINGS: &str = "?";
 pub const MARK_CLEAN: &str = "•";
 
 // ---------------------------------------------------------------------------
+// M5 — profile management (Library actions + dialogs)
+// ---------------------------------------------------------------------------
+
+pub const BTN_NEW_PROFILE: &str = "New profile";
+pub const BTN_IMPORT_FOLDER: &str = "Import from folder";
+pub const BTN_CLONE: &str = "Clone";
+pub const BTN_MAKE_DEFAULT: &str = "Set as default";
+pub const BTN_CREATE: &str = "Create";
+pub const BTN_CANCEL: &str = "Cancel";
+// BTN_REMOVE ("Remove") already exists — same word, same meaning as here.
+
+pub const MARK_RUNNING: &str = "\u{25b6} running";
+pub const NEVER_LAUNCHED: &str = "never launched";
+
+pub const LABEL_DISPLAY_NAME: &str = "Name:";
+pub const HINT_DISPLAY_NAME: &str = "shown in the Library";
+pub const LABEL_PROFILE_ID: &str = "Profile id:";
+pub const HINT_PROFILE_ID: &str = "a-z 0-9 _ - — the TOML key, fixed once created";
+pub const LABEL_FOLDER: &str = "Mod folder:";
+pub const HINT_FOLDER: &str = "the folder containing the mod's age3y.exe";
+
+pub const DLG_NEW_TITLE: &str = "New profile";
+pub const DLG_IMPORT_TITLE: &str = "Import from folder";
+pub const NOTE_REMOVE_SAFE: &str =
+    "This removes the profile entry only \u{2014} game files, mods and Wine prefixes are never touched.";
+pub const NOTE_IMPORT_NONE: &str =
+    "No age3y.exe / age3x.exe / age3.exe found in the folder \u{2014} the executable will be left empty for you to set.";
+pub const ERR_EMPTY_FOLDER: &str = "the mod folder is required";
+pub const ERR_ACTION: &str = "Action failed:";
+
+// ---------------------------------------------------------------------------
 // Sentences built at runtime (format strings live here too, not at call sites)
 // ---------------------------------------------------------------------------
 
@@ -137,4 +168,76 @@ pub fn launch_error(message: &str) -> String {
 /// "<ERR_PREFIX> <message>" — sticky config error line.
 pub fn config_error(message: &str) -> String {
     format!("{ERR_PREFIX} {message}")
+}
+
+/// "<ERR_ACTION> <message>" — a profile operation was refused (M5).
+pub fn action_error(message: &str) -> String {
+    format!("{ERR_ACTION} {message}")
+}
+
+/// "Remove profile '<name>' (<id>)?" — the confirm-dialog title (M5).
+pub fn remove_profile_title(name: &str, id: &str) -> String {
+    format!("Remove profile '{name}' ({id})?")
+}
+
+/// "Library name — the profile id '<id>' never changes." — the editor's
+/// name-field note (M5 rename).
+pub fn note_display_name(id: &str) -> String {
+    format!("Library name — the profile id '{id}' never changes.")
+}
+
+/// "Executable found: <path>" — the live probe result in the import dialog.
+pub fn import_exe_found(path: &std::path::Path) -> String {
+    format!("Executable found: {}", path.display())
+}
+
+/// "A fresh Wine prefix will be proposed: <path>" — import dialog note.
+pub fn import_prefix_proposal(path: &std::path::Path) -> String {
+    format!("A fresh Wine prefix will be proposed: {}", path.display())
+}
+
+/// "last launched <relative age>" — the Library status line (M5).
+/// Clamps clock skew to "just now" rather than going negative.
+pub fn last_launched(now: u64, then: u64) -> String {
+    let Some(elapsed) = now.checked_sub(then) else {
+        return "last launched just now".to_owned();
+    };
+    let age = if elapsed < 60 {
+        "just now".to_owned()
+    } else if elapsed < 3600 {
+        format!("{} min ago", elapsed / 60)
+    } else if elapsed < 86_400 {
+        format!("{} h ago", elapsed / 3600)
+    } else if elapsed < 30 * 86_400 {
+        format!("{} days ago", elapsed / 86_400)
+    } else {
+        "more than a month ago".to_owned()
+    };
+    format!("last launched {age}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_launched_wording_covers_the_buckets() {
+        let then = 1_000_000;
+        assert_eq!(last_launched(then + 30, then), "last launched just now");
+        assert_eq!(last_launched(then + 300, then), "last launched 5 min ago");
+        assert_eq!(
+            last_launched(then + 3 * 3600, then),
+            "last launched 3 h ago"
+        );
+        assert_eq!(
+            last_launched(then + 2 * 86_400, then),
+            "last launched 2 days ago"
+        );
+        assert_eq!(
+            last_launched(then + 400 * 86_400, then),
+            "last launched more than a month ago"
+        );
+        // Clock skew backwards must not produce a negative age.
+        assert_eq!(last_launched(then - 5, then), "last launched just now");
+    }
 }

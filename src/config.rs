@@ -62,6 +62,11 @@ pub struct Profile {
     /// Renaming (M5) changes only this, never the id/key.
     #[serde(default)]
     pub display_name: String,
+    /// Launcher-managed bookkeeping (M5): unix seconds of the last
+    /// successful Launch of this profile. `None`/absent = never launched;
+    /// written by the launch flow, never meant for hand editing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_launched: Option<u64>,
     /// Entry 1 — the executable.
     pub game: GameSettings,
     /// Entry 2 — the Wine prefix.
@@ -363,6 +368,7 @@ impl Config {
     pub fn first_run() -> Self {
         let stock = Profile {
             display_name: "Age of Empires III: The Asian Dynasties".to_owned(),
+            last_launched: None,
             game: GameSettings {
                 executable: PathBuf::new(),
                 args: Vec::new(),
@@ -378,6 +384,7 @@ impl Config {
         };
         let wol = Profile {
             display_name: "Wars of Liberty".to_owned(),
+            last_launched: None,
             game: GameSettings {
                 executable: PathBuf::new(),
                 args: Vec::new(),
@@ -537,6 +544,7 @@ mod tests {
     fn configured_profile() -> Profile {
         Profile {
             display_name: "Wars of Liberty".to_owned(),
+            last_launched: None,
             game: GameSettings {
                 executable: PathBuf::from("/games/aoe3-wol/age3y.exe"),
                 args: vec!["-novsync".to_owned()],
@@ -601,6 +609,7 @@ prefix = "/prefixes/wol"
         let config = Config::from_toml_str(text).unwrap();
         let profile = &config.profiles["wol"];
         assert_eq!(profile.display_name, "");
+        assert_eq!(profile.last_launched, None);
         assert_eq!(profile.wine.binary, "auto");
         assert_eq!(profile.wine.arch, WineArch::Win64);
         assert!(profile.wine.auto_create_prefix);
@@ -773,6 +782,26 @@ prefix = "/prefixes/wol"
         let reloaded = Config::load(&path).unwrap();
         assert!(!reloaded.is_stale(&path));
         assert_eq!(reloaded.config.default_profile.as_deref(), Some("aoe3-tad"));
+    }
+
+    #[test]
+    fn last_launched_round_trips_and_stays_absent_when_none() {
+        // `None` → the key is not written at all: files written before M5
+        // (and first-run examples) stay byte-identical.
+        let text = Config::first_run().to_toml_pretty().unwrap();
+        assert!(!text.contains("last_launched"));
+
+        // `Some(unix seconds)` survives a save → parse round-trip.
+        let mut config = Config::default();
+        let mut profile = configured_profile();
+        profile.last_launched = Some(1_735_000_000);
+        config.profiles.insert("wol".to_owned(), profile);
+        let text = config.to_toml_pretty().unwrap();
+        assert!(text.contains("last_launched = 1735000000"));
+        assert_eq!(
+            Config::from_toml_str(&text).unwrap().profiles["wol"].last_launched,
+            Some(1_735_000_000)
+        );
     }
 
     #[test]

@@ -1,0 +1,62 @@
+# The Rust port's build of record (see CLAUDE.md on the `port-rust`
+# branch): fmt + clippy + build + test on every push to `port-rust` and
+# every pull request targeting it.
+#
+# tests.yml / release.yml are the Windows WPF pipelines (they do not run
+# for this branch); this one exists so a change that broke the port is
+# caught by the push, not by the player.
+#
+# Cargo.lock is intentionally not committed during the API-driven
+# milestone phase (see docs/BUILDING.md), so dependency versions are
+# resolved per build until the maintainer commits it.
+#
+# Keep the job free of an `if:` — GitHub counts a skipped job as passed.
+
+name: Rust
+
+on:
+  push:
+    branches: [port-rust]
+  pull_request:
+    branches: [port-rust]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # The port targets Linux; the tests are headless (CLAUDE.md: the UI
+    # never spawns processes, the core is `cargo test`-able without a
+    # display) and eframe's X11 backend dlopens its libraries, so a plain
+    # ubuntu runner needs no system GUI packages.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust (stable, per rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache the cargo registry and target dir
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo build
+
+      - name: Test
+        run: cargo test

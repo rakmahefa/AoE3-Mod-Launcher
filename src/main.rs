@@ -8,6 +8,7 @@
 mod app;
 mod config;
 mod launcher;
+mod mods;
 mod paths;
 mod ui;
 mod wine;
