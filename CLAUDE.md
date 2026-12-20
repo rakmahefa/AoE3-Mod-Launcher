@@ -1,84 +1,70 @@
-# CLAUDE.md
+# CLAUDE.md — `port-rust` branch
 
-Guidance for AI coding agents working in **AoE3-Mod-Launcher**. Subsystem invariants are split into path-scoped files under `.claude/rules/` so they load only when relevant — update them in their own file whenever behavior changes, and add a file a rule governs to that rule's `paths:` (a path that matches nothing switches the rule off silently; `AgentRulesTests` catches it).
+Guidance for AI coding agents working on the **Linux port**. This file
+replaces the Windows-side CLAUDE.md on this branch; everything here applies
+to this branch only. `main` keeps its own rules.
 
 ## Git synchronization requires explicit permission
 
-- Never run `git pull` without explicit user permission for that synchronization.
-- Do not substitute `git fetch` + `merge`/`rebase` or advance a local branch to remote state without permission. The maintainer handles synchronization in GitHub Desktop.
-- Never commit or push without explicit user request. Every commit requires **DCO sign-off** (`git commit -s`).
-- `.claude/settings.json` backs this up: pull and push ask the maintainer each time, and commands that throw away uncommitted work are denied. It only reads the command's text, so the rules above still hold for a script or any other form. When a denied command is really needed, ask the maintainer to run it.
+Same rules as `main` (they are repo-wide):
+
+- Never run `git pull` without explicit user permission; the maintainer
+  handles synchronization in GitHub Desktop.
+- Never commit or push without explicit user request. Every commit requires
+  **DCO sign-off**: `Signed-off-by: Gorgorito12 <jeisonso1997@gmail.com>` in
+  the message body (`git commit -s` locally, or the sign-off line included in
+  API commits).
 
 ## What this is
 
-A native Windows WPF (.NET 8, `net8.0-windows`) launcher for *Age of Empires III* total-conversion mods (built-in **Wars of Liberty** + Workshop catalog mods) plus a built-in **detect-only** entry for stock **Age of Empires III: The Asian Dynasties** (`aoe3-tad`, `ModProfile.IsStockGame`: launches single-player + Radmin multiplayer, **never** installs/updates/uninstalls). Includes a Voobly-style multiplayer tab (Discord OAuth, self-hosted Node/Fastify lobby backend, Radmin VPN assistant, optional `LanHelper` `avifil32.dll`, Quick Match, ELO v3, tournaments, competitive replay uploads, achievements).
-
-Also in this repo: `aoe3-mods-catalog-template/`, `aoe3-translations-template/`, `tools/testbed/`, `docs/MODDING.md`, `docs/ARCHITECTURE.md`, `docs/BUILDING.md`, `releases/`.
-
-## Platform constraint
-
-Windows-only (`net8.0-windows` + `UseWPF`). Never claim a build/test you did not run. (On PCs with only .NET 10/11 x64 runtimes installed, run tests with `$env:DOTNET_ROLL_FORWARD='Major'`.)
+A native Linux launcher for *Age of Empires III* total-conversion mods:
+**Rust + egui/eframe**, game runs through **Wine** with per-profile
+`WINEPREFIX`, gaming wrappers (MangoHud, GameMode, gamescope, vkBasalt) and
+a per-profile environment-variable table. One binary crate
+(`aoe3-mod-launcher`); no .NET, no Windows code. The plan and status live in
+[MILESTONES.md](MILESTONES.md) — work milestone by milestone, one
+DCO-signed commit per milestone, push after the milestone's acceptance
+criteria pass.
 
 ## Done means
 
-Each row adds to the ones above it, except the first.
-
 | Change | Done when |
 | --- | --- |
-| Rules or docs only | `AgentRulesTests` passes |
-| Logic | `dotnet build WarsOfLibertyLauncher -c Release` and the area's tests pass, and a new test pins the bug that was fixed |
-| XAML or resources | `DialogXamlTests` passes or the launcher was opened: a green build does not resolve `{StaticResource}` |
-| Something visible | The `verify` skill was followed: a testbed capture was looked at, against the design when there is one |
-| About to commit | The full suite ran once, on the final code |
+| Docs only | The doc matches what the code will do; cross-links resolve |
+| Logic | `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings` all pass, and a new test pins the behavior |
+| GUI | The launcher was actually run (`cargo run`) or `xvfb-run -a cargo run`, and the change was looked at |
+| About to commit | `cargo fmt --all` ran once, on the final code |
 
-## Build, publish & signing
+Never claim a build/test you did not run. CI (`.github/workflows/rust.yml`)
+is the build of record for every milestone.
 
-Run from `WarsOfLibertyLauncher/` (or root wrapper `.\publish.ps1`):
+## Conventions
 
-| Goal | Command |
-| --- | --- |
-| Dev build | `dotnet build -c Release` → `bin/Release/net8.0-windows/Aoe3ModLauncher.exe` |
-| Release single-file `.exe` | `.\build-release.ps1 -Version X.Y.Z[a]` → `publish/Aoe3ModLauncher.exe` |
-| Unit tests | `dotnet test ..\WarsOfLibertyLauncher.Tests` |
+- **No panics in non-test code**: typed `Error` enums per module, surfaced
+  in the UI/log pane.
+- **UI never spawns processes; `launcher.rs` never touches egui.** The whole
+  non-UI core must stay `cargo test`-able headless.
+- **LaunchPlan is pure** — build the command without running it; unit tests
+  build plans against fixture `PATH`s (fake `wine`/wrapper scripts in
+  `tests/fixtures/`).
+- Wrappers chain in a fixed order: `gamescope → gamemoderun → mangohud →
+  wine`; vkBasalt is env-only (`ENABLE_VKBASALT=1`); user env vars are
+  applied last and always win ([docs/WINE-INTEGRATION.md](docs/WINE-INTEGRATION.md)).
+- **User-data safety** (repo-wide rule, still applies): the launcher never
+  deletes a prefix, a game folder or user data. Uninstall remains a manual,
+  user-owned action; the stock game stays detect-only.
+- Every user-facing string is a `const` in `src/ui/strings.rs` (English for
+  now) — no inline literals scattered through widgets; localization is a
+  later milestone.
+- Dependencies are minimized: prefer `std` when `std` suffices. Adding a
+  crate needs a comment in `Cargo.toml` saying why.
+- Rust style: idiomatic, clippy-clean, `rustfmt`-formatted. Doc-comments
+  explain *why*, not *what*.
 
-- **Always pass `-Version` on release builds.** Regex `^\d+\.\d+\.\d+[A-Za-z]?$`. Numeric core goes to `Version`/`FileVersion`/`AssemblyVersion`; full string with optional letter goes to `InformationalVersion` (read by `LauncherUpdateService.CurrentInformationalTag`). Omitting `-Version` breaks self-update recognition and causes an update loop.
-- **Single-file compression stays OFF (`EnableCompressionInSingleFile=false`, ~165–190 MB).** Turning it on triggers Defender's `Win32/Injector` packer FP. Re-enable only once signed by a real trusted cert (SignPath). `SatelliteResourceLanguages=en;es` saves ~14.7 MB; `PublishReadyToRun=true` stays ON; `IncludeAllContentForSelfExtract` stays OFF; `PublishTrimmed` is unsupported on WPF/.NET 8.
-- **Every `.ps1` stays ASCII-only** (no UTF-8 em dashes/smart quotes without BOM, or Windows PowerShell 5.1 misparses 0x94 as a quote). Pinned by `PowerShellScriptsTests`.
-- **Signing:** Local builds sign via MSBuild targets using `Cert:\CurrentUser\My\<SignCertThumbprint>` (`CN=Gorgorito`, timestamp `http://timestamp.digicert.com`). Self-signed `UnknownError` status is expected locally; `NotSigned` is fatal in `build-release.ps1`. CI (`.github/workflows/release.yml`) passes `-p:SignOutput=false` for **SignPath review only** — never attach an unsigned CI artifact to a GitHub release (installed launchers check same-signer `CN=Gorgorito` and reject unsigned updates).
-- **`AssemblyName` ≠ `RootNamespace` on purpose:** binary is `Aoe3ModLauncher.exe`, every C# namespace is `WarsOfLibertyLauncher`. Do not rename namespaces.
-- **Special launch args:** `--update-now[=fresh|copy]`, `--repair-now=<id>:update[:fresh|:copy]`, `--write-private-key "<key>" "<folder>"` (elevated helper), `--minimized`, `--no-update-gate`, `--from-install`, `--from-update`, `--remove-lan-helper`, plus dev previews (`--demo-tournaments`, `--demo-stats`, `--demo-elo=...`, `--demo-room=...`, `--preview-dialog=...`, `--preview-toasts`).
+## Milestone workflow
 
-## Testbed & unit tests
-
-- **`tools/testbed/`** runs the real launcher safely on the CORSAIR XENEON (`build`, `launch`, `shot`, `uia`, `audit`, `perf`, `memory`, `safety`, `sweep_screens.py`, `sweep_controls.py`). Read `tools/testbed/README.md` before UI verification.
-- **`Services/HarnessMode.cs`** requires all 3 conditions (`AOE3ML_HARNESS=1`, dev build, non-player data dir) and is ignored by published builds. **Every `Process.Start` must go through `HarnessMode.Start`** (`HarnessModeTests.THE_ONE_THAT_MATTERS_EveryProcessGoesThroughTheFunnel`). In harness mode `EnsureGameNotRunning` answers yes without inspecting running `age3y.exe` processes.
-- **Unit tests (`WarsOfLibertyLauncher.Tests/`):** Any test class calling `Strings.SetLanguage` carries `[Collection("wpf-and-language")]` so it doesn't race parallel tests.
-- **Smoke-launch:** A green build does not prove runtime `{StaticResource}` resolution works. When touching XAML resources, smoke-launch `Aoe3ModLauncher.exe` or run `DialogXamlTests`.
-
-## Design handoffs: follow the reference 100%
-
-- When implementing a design handoff (`docs/design_*`), match the HTML prototype's exact numbers, layout, and states — do not keep old elements or substitute "close enough" tokens. Read the `.html` prototype as well as the `README.md`.
-- Check `docs/design_handoff_README.md` for every handoff's status and deliberate maintainer overrides before treating any handoff as current spec.
-
-## Global conventions
-
-- **Adding a mod is a DATA change, never a code change.** Everything resolves by profile ID via `ModRegistry` / `ResolveModDisplayName` / `ResolveRoomModIcon`. Catalog artwork must reuse original mod material (never AI-invented scenes).
-- **Localization is mandatory:** Every user-facing string goes in `Localization/Strings*.cs` (`en` + `es`), read via `Strings.Get`/`Format` — never inline literals in XAML/code (`LocalizationGuardTests`). Diagnostic logs stay **English**.
-- **URL & dialog safety:** Every external or mod-supplied URL goes through `Services/SafeUrl.cs`. Every yes/no confirmation uses `ThemedConfirmDialog.Ask(...)` (or `MpAlertOverlay` in-window on Multiplayer) — never raw white `MessageBox`.
-- **Layout spacing rule:** Two texts on one line never touch (keep >= 8 px gap, 10 px in data rows; growing text uses `CharacterEllipsis`).
-- **C# style:** File-scoped namespaces, `Nullable` and `ImplicitUsings` enabled. Doc-comments explain *why*, not *what*. One topic per PR; Apache-2.0.
-
-## Subsystem rules map (`.claude/rules/`)
-
-| File | Scope |
-| --- | --- |
-| `.claude/rules/install-update.md` | Install/clone/overlay pipeline, `UpdateInfo.xml`, `UpdateVerdict`, `VerifyService`/Repair, delta patches, self-update & startup gate, safe folders, `IsStockGame`, catalog/assets |
-| `.claude/rules/ui-layout.md` | Unified Library, design handoffs, glass/accent theme, `TitleBar`/chrome/dialogs, animation clocks, ClearType, layout storms, `UiScale`, `Controls.xaml`, settings & notifications |
-| `.claude/rules/runtime-userdata.md` | `AppPaths`, `RunningAccount`, crash capture, `DiagnosticLog`, `GameLauncher`/re-parenting, AppCompat UAC, translations, `UserData`/redirects, decks/card art, offline mode, auto-start/tray, self-install, sounds, deep links |
-| `.claude/rules/addons.md` | Community addon engine, `AddonRisk`, `AddonOwnership`, `HeavenDownloader`, `NsisExtractor` |
-| `.claude/rules/multiplayer.md` | Multiplayer index (mod-as-data rule + links to the 3 split multiplayer rule files) |
-| `.claude/rules/mp-rooms-lobby.md` | Auth/JWT refresh, rooms browser, `LobbyWindow`, `CreateLobbyDialog`, Radmin VPN, `LanHelper` (`avifil32.dll`), `OverrideAddress`, global chat, taunts, Discord webhooks, host migration & abort window |
-| `.claude/rules/mp-elo-replays.md` | ELO v3 (Glicko), placement privacy, `.age3Yrec` parser, match reporting/confirmation/abandonment, S3 replay upload/download, rank badges, profiles, statistics, highlights, achievements/logros |
-| `.claude/rules/mp-tournaments-qm.md` | Tournaments (brackets, teams, permissions, demo/simulator) and Quick Match (hybrid server queue + phase 0 fallback + Rival Found) |
-
-> **Deep forensic & historical reference (on-demand only — never auto-loaded):** if you need byte-level `.age3Yrec` format details, GameRanger/AoE3 config-var RE notes, Repair phase 0/1 post-mortems, UHC `setuppath` deep dives, backend SQL migration history, or catalog-mod provenance hashes, grep [`docs/reference/forensic-notes-core.md`](docs/reference/forensic-notes-core.md) or [`docs/reference/forensic-notes-multiplayer.md`](docs/reference/forensic-notes-multiplayer.md). Where those archives conflict with `.claude/rules/*.md`, `.claude/rules/*.md` wins.
+1. Read [MILESTONES.md](MILESTONES.md) for the current milestone's acceptance
+   criteria and [docs/](docs/) for the relevant spec.
+2. Implement → build → test → fmt → clippy, all green locally.
+3. Commit (DCO-signed) with message `M<n>: <what landed>`, push, wait for CI.
+4. Update this branch's MILESTONES.md checkboxes in the same commit.

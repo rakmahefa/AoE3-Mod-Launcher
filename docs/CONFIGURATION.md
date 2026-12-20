@@ -1,107 +1,123 @@
-# Configuration
+# Configuration — `config.toml`
 
-A `launcher-config.json` file is created in **`%LocalAppData%\AoE3ModLauncher\`**
-on first run (alongside the diagnostic log, snapshots, and telemetry — all
-runtime data lives there, not next to the `.exe`; a legacy next-to-exe config is
-migrated over automatically). Most fields auto-populate; edit only when you need
-to override defaults (custom server URLs, non-standard install paths, alternate
-payload mirrors). The example below is a **partial excerpt** — the real file
-carries more fields (window geometry, notification history, ETags, etc.).
+The Linux launcher keeps everything in **one TOML file**:
 
-Per-mod state lives under a **`mods` dictionary keyed by mod id**, with the
-launcher-wide `activeModId` selecting the current one — so switching mods never
-cross-contaminates install paths or translations. The flat `modInstallPath` and
-`activeTranslationId` fields are **legacy**: migrated into `mods[...]` on load and kept
-only for backward compatibility. `gameExecutable` is **not** one of them — it is a live,
-launcher-wide cache of the resolved game executable that is cleared on every mod switch,
-so it is never migrated.
-
-```json
-{
-  "activeModId": "wol",
-  "mods": {
-    "wol": {
-      "installPath": "C:\\Program Files (x86)\\Wars of Liberty",
-      "activeTranslationId": "",
-      "activeTranslationVersion": "",
-      "activeTranslationContentHash": "",
-      "activeTranslationSource": "",
-      "pinnedVersion": "",
-      "lastKnownVersion": "1.0.4",
-      "lastKnownLatestVersion": "1.0.4"
-    }
-  },
-  "userModIds": [],
-  "favoriteModIds": [],
-  "radminAssistantMode": "Auto",
-  "updateInfoUrl": "",
-  "updateInfoUrlAlt": "",
-  "startWithWindows": true,
-  "closeLauncherOnGameStart": false,
-  "minimizeToTray": true,
-  "showToastNotifications": true,
-  "checkUpdatesOnStartup": true,
-  "openPostUpdatePages": true,
-  "language": "en",
-  "newsUrl": "https://raw.githubusercontent.com/Gorgorito12/aoe3-mods-catalog/main/news.json",
-  "payloadZipUrls": [],
-  "defaultInstallFolder": "C:\\Program Files (x86)\\Wars of Liberty",
-  "officialWebsite": "http://aoe3wol.com/",
-  "lastInstalledLauncherTag": "",
-  "skippedLauncherTag": "",
-  "translationsRepo": "papillo12/translations",
-  "extraTranslationsFolderRepos": [],
-  "extraTranslationIndexUrls": [],
-  "communityTranslationsDisabled": false,
-  "modsCatalogRepo": "",
-  "notificationFeedUrl": "",
-  "multiplayerTelemetryEnabled": false,
-  "multiplayer": {
-    "lobbyBaseUrl": "https://wol-lobby.duckdns.org",
-    "sessionToken": "",
-    "sessionExpiresAt": 0,
-    "cachedUser": null
-  }
-}
+```
+~/.config/aoe3-mod-launcher/config.toml      (or $XDG_CONFIG_HOME/aoe3-mod-launcher/config.toml)
 ```
 
-`multiplayer.lobbyBaseUrl` points at the self-hosted Node/Fastify backend.
-Configs written by older launchers that still carry the retired Cloudflare
-Worker URL (or a local `127.0.0.1` / `*.trycloudflare.com` dev URL) are
-auto-healed to this value on load, and the stale session token is cleared so
-the user is prompted to sign in again with Discord.
+The file is human-editable, autosaved by the launcher (atomic write + rename)
+and reloaded when it changes on disk. Unknown keys are preserved, not
+dropped, so hand-added comments survive launcher saves where TOML
+serialization allows.
 
-`updateInfoUrl` / `updateInfoUrlAlt` are **empty by default, and should stay that
-way.** They are optional *overrides*: when either is non-empty it wins over the active
-mod profile's own URL, so a value here silently replaces the profile's for every check.
-Earlier builds shipped them with real defaults — the plaintext `aoe3wol.com` endpoint
-and a SourceForge mirror frozen at 1.0.9h — which meant the built-in profile's corrected
-URLs never applied and a perfectly good install could read as an unrecognised version.
-Those two exact values are cleared automatically on load; a mirror you set yourself is
-left alone. Only fill these in if you genuinely want to point a mod at a different
-`UpdateInfo.xml`.
+## Top-level shape
 
-`modsCatalogRepo` is empty by default (use the built-in
-`Gorgorito12/aoe3-mods-catalog`); set it to `"none"` to skip the catalog fetch
-entirely, or to a specific `owner/repo` to point at a fork or private test
-catalog.
+```toml
+default_profile = "wol"        # profile opened at startup
 
-**Translation sources.** `extraTranslationsFolderRepos` (`owner/repo`) and
-`extraTranslationIndexUrls` (https links to a `translations-index.json` — Google
-Drive, Dropbox, a gist, a website) are the translators the player follows,
-usually added from a mod's **Language tab → Translation sources** or a
-`wol-launcher://add-source` link rather than by hand. They are launcher-wide:
-each pack names the mod it is for (`targetMod`), so a mod only ever shows its
-own. Both lists are sanitised on read — an entry the Language tab's "Add" box
-would refuse (plain http, credentials in the URL, a Mega / MediaFire / folder
-link) is ignored — and capped at 20 each. `communityTranslationsDisabled`
-turns every translation source off. Per mod, `activeTranslationContentHash` and
-`activeTranslationSource` record WHICH pack is applied (two packs can share a
-version label, and two translators can share a language id); the launcher
-clears all four `activeTranslation*` fields together when the disk proves the
-pack isn't applied any more.
+[ui]
+log_lines = 2000                # max lines kept in the live output pane
 
-`notificationFeedUrl` is empty by default (use the built-in
-`wol-notify.duckdns.org` feed); set it to `"none"` to always poll GitHub
-directly, or to your own feed URL. `multiplayerTelemetryEnabled` is `false` by
-default — the opt-in local `multiplayer-events.log` (see [`PRIVACY.md`](../PRIVACY.md)).
+[profiles.wol]                 # "wol" = the profile id (stable key)
+
+# --- entry 1: executable -----------------------------------------------
+[profiles.wol.game]
+executable = "/home/user/Games/AoE3-WoL/age3y.exe"
+args       = []                # optional extra CLI args
+
+# --- entry 2: wine prefix ----------------------------------------------
+[profiles.wol.wine]
+binary    = "auto"             # "auto" | "wine" | "wine64" | absolute path
+prefix    = "/home/user/.wine-aoe3"
+arch      = "win64"            # "win32" | "win64" — used for `wineboot -i`
+auto_create_prefix = true      # run `wineboot -i` when the prefix is missing
+
+# --- entry 3: wrappers --------------------------------------------------
+[profiles.wol.wrappers]
+mangohud        = true
+gamemode        = true
+gamescope       = false
+gamescope_args  = "-w 1920 -h 1080"    # passed verbatim after `gamescope`
+vkbasalt        = false
+
+# --- entry 4: environment variables --------------------------------------
+[profiles.wol.environment]
+MANGOHUD_CONFIG      = "cpu_temp,gpu_temp,position=top-right"
+__GL_SHADER_DISK_CACHE = "1"
+```
+
+A profile needs at least `game.executable` and `wine.prefix` to launch;
+everything else has a default.
+
+## Reference
+
+### `[profiles.<id>.game]` — the executable entry
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `executable` | path | *(required)* | Windows `.exe` to run through Wine — e.g. the mod's cloned `age3y.exe` or the stock game's exe. Unix path, absolute or `~`-relative |
+| `args` | string list | `[]` | Extra arguments passed to the game, e.g. `["-novsync"]` |
+
+The working directory of the child process is always the executable's parent
+directory (AoE3 resolves files relative to it).
+
+### `[profiles.<id>.wine]` — the Wine prefix entry
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `binary` | string | `"auto"` | `"auto"` picks `wine64` then `wine` from `PATH`; otherwise a command name or absolute path (custom builds, Wine-GE, …) |
+| `prefix` | path | *(required)* | `WINEPREFIX` for this profile. One prefix per profile is the recommended setup |
+| `arch` | `"win32"` \| `"win64"` | `"win64"` | `WINEARCH` used only when the prefix is created (`wineboot -i`) |
+| `auto_create_prefix` | bool | `true` | Missing prefix → the launcher creates it first (asked-for via the Launch button, output streamed). If `false`, a missing prefix is an error |
+
+Prefixes are **never** deleted or modified beyond creation; uninstalling a
+mod remains a manual, user-owned action.
+
+### `[profiles.<id>.wrappers]` — the wrappers entry
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mangohud` | bool | `false` | Wrap with the `mangohud` command (Vulkan layer is not forced — the command form is used) |
+| `gamemode` | bool | `false` | Wrap with `gamemoderun` (needs the GameMode daemon) |
+| `gamescope` | bool | `false` | Wrap with `gamescope <gamescope_args> --` (outermost wrapper) |
+| `gamescope_args` | string | `""` | Free-form arguments, passed verbatim |
+| `vkbasalt` | bool | `false` | vkBasalt post-processing — applied as `ENABLE_VKBASALT=1`, not a command |
+
+Detection is a `PATH` lookup when the plan is built. An enabled-but-missing
+wrapper is a **launch error with the exact name**, not a silent skip —
+silent skips are how settings seem "on" but nothing happens.
+
+### `[profiles.<id>.environment]` — the environment variables entry
+
+A free-form TOML table of `KEY = "VALUE"` entries injected into the game
+process. Ordering rules (later wins):
+
+1. The launcher's own environment is inherited.
+2. `WINEPREFIX` is set from `wine.prefix`.
+3. Wrapper variables are added (`ENABLE_VKBASALT=1` when vkBasalt is on).
+4. **User `environment` keys are applied last — they always win**, including
+   over `WINEPREFIX` (which is how a Proton experiment would be done).
+
+Values must be strings; quotes around keys that look like numbers are the
+user's responsibility (TOML rules apply — `[profiles.wol.environment."1234"]`
+style keys stay literal).
+
+## Validation rules
+
+- `game.executable` must exist and be a file → **error** at launch, warning
+  (yellow path text) in the UI while editing.
+- `wine.prefix` must be a directory (or creatable when `auto_create_prefix`).
+- Profile ids are `[a-z0-9_-]+`, unique, immutable once created (the id is the
+  stable key; renaming only changes `display_name`).
+- The active profile is never deleted without a confirm dialog; deleting
+  removes the profile (and its settings) but never any game files.
+
+## Migration / interop
+
+- The Windows launcher's `launcher-config.json` is **not** read. Linux
+  profiles are created from scratch (or imported from a folder in a later
+  milestone).
+- The default first-run file registers two example profiles, `aoe3-tad`
+  (stock game, detect-only) and `wol`, with empty paths for the user to fill
+  — the same philosophy as the Windows launcher's first run.
