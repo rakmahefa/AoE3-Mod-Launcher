@@ -13,7 +13,9 @@
 //!    and stderr stream through reader threads into an mpsc channel the UI
 //!    drains ([`ActiveLaunch::poll`]); `kill` SIGTERMs the whole group
 //!    (wrappers, wine and game); everything is appended to a per-launch log
-//!    file under `$XDG_STATE_HOME/aoe3-mod-launcher/logs/`.
+//!    file under `$XDG_STATE_HOME/aoe3-mod-launcher/logs/`. A phase moves to
+//!    `Done` only once the exited child's output has been drained (see
+//!    [`OUTPUT_DRAIN_GRACE`]) — `Done` means the log captured every line.
 //!
 //! When the profile's prefix is missing and auto-create is on, the launch
 //! starts as [`Phase::Initializing`] (`wineboot -i`) and moves to
@@ -27,12 +29,19 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::config::Profile;
 use crate::paths::expand_tilde;
 use crate::wine::{self, WineError};
 use crate::wrappers;
+
+/// How long [`ActiveLaunch::poll`] keeps waiting for output after the
+/// current phase's child exited before finalizing anyway. Normal pipe
+/// drains take milliseconds; the cap exists so a grandchild that inherited
+/// the pipes (a daemonizing process, say) cannot keep the launch `Running`
+/// forever.
+const OUTPUT_DRAIN_GRACE: Duration = Duration::from_millis(1000);
 
 // ---------------------------------------------------------------------------
 // Plan (M3, pure)
@@ -383,6 +392,12 @@ pub struct ActiveLaunch {
     /// Set while Initializing: the resolved game command to spawn once the
     /// prefix exists.
     pending_game: Option<ResolvedPlan>,
+    /// Exit status of the current phase's child, once reaped. Finalizing the
+    /// phase waits for the output to drain first (see [`OUTPUT_DRAIN_GRACE`])
+    /// — `Done` means the log is complete.
+    exited: Option<ExitStatus>,
+    /// When the exit was reaped — the anchor for [`OUTPUT_DRAIN_GRACE`].
+    exited_at: Option<Instant>,
 }
 
 impl ActiveLaunch {
@@ -402,64 +417,91 @@ impl ActiveLaunch {
     /// * `Initializing` exit 0 → spawn the pending game command → `Running`;
     /// * `Initializing` exit != 0 → `Done` (the launch failed with it);
     /// * `Running` exit → `Done`.
+    ///
+    /// A phase is finalized only once the exited child's output is fully
+    /// drained (the channel reports disconnected), or after
+    /// [`OUTPUT_DRAIN_GRACE`]: `Done` guarantees the log captured every
+    /// line the child ever wrote — a process can exit before its final
+    /// output lines have crossed the pipe into the channel.
     pub fn poll(&mut self) -> &Phase {
-        // Drain whatever the reader threads have produced.
+        // Drain whatever the reader threads have produced. `drained` is
+        // only set when the channel is disconnected *and* empty — both
+        // reader threads saw EOF, so nothing more can arrive for this child.
+        let mut drained = false;
         loop {
             match self.receiver.try_recv() {
                 Ok(line) => self.push_log(line.text()),
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => break,
+                Err(TryRecvError::Disconnected) => {
+                    drained = true;
+                    break;
+                }
             }
         }
 
-        let status: Option<ExitStatus> = self
-            .child
-            .as_mut()
-            .and_then(|child| child.try_wait().ok())
-            .flatten();
+        // Reap the exit, but do not finalize yet: see the method doc.
+        if self.exited.is_none() {
+            if let Some(status) = self
+                .child
+                .as_mut()
+                .and_then(|child| child.try_wait().ok())
+                .flatten()
+            {
+                self.exited = Some(status);
+                self.exited_at = Some(Instant::now());
+                self.child = None;
+            }
+        }
 
-        if let Some(status) = status {
-            // The process behind the current phase exited.
-            match self.phase.clone() {
-                Phase::Initializing => {
-                    if status.success() {
-                        self.push_log("launcher: prefix created, starting the game");
-                        match self
-                            .pending_game
-                            .take()
-                            .ok_or_else(|| LaunchError::Spawn {
-                                source: std::io::Error::other("no pending game command"),
-                            })
-                            .and_then(|game| {
-                                spawn_tracked(&game.argv, &game.env, &game.cwd)
-                                    .map_err(|source| LaunchError::Spawn { source })
-                            }) {
-                            Ok((child, receiver)) => {
-                                self.child = Some(child);
-                                self.receiver = receiver;
-                                self.phase = Phase::Running {
-                                    pid: self.child.as_ref().map_or(0, |c| c.id()),
-                                };
+        if let Some(status) = self.exited {
+            let grace_over = self
+                .exited_at
+                .is_some_and(|at| at.elapsed() >= OUTPUT_DRAIN_GRACE);
+            if drained || grace_over {
+                // The process behind the current phase exited and its output
+                // is captured — finalize the phase.
+                match self.phase.clone() {
+                    Phase::Initializing => {
+                        if status.success() {
+                            self.push_log("launcher: prefix created, starting the game");
+                            match self
+                                .pending_game
+                                .take()
+                                .ok_or_else(|| LaunchError::Spawn {
+                                    source: std::io::Error::other("no pending game command"),
+                                })
+                                .and_then(|game| {
+                                    spawn_tracked(&game.argv, &game.env, &game.cwd)
+                                        .map_err(|source| LaunchError::Spawn { source })
+                                }) {
+                                Ok((child, receiver)) => {
+                                    self.child = Some(child);
+                                    self.receiver = receiver;
+                                    self.exited = None;
+                                    self.exited_at = None;
+                                    self.phase = Phase::Running {
+                                        pid: self.child.as_ref().map_or(0, |c| c.id()),
+                                    };
+                                }
+                                Err(error) => {
+                                    self.push_log(&format!("launcher: {error}"));
+                                    self.phase = phase_of_status(&status);
+                                }
                             }
-                            Err(error) => {
-                                self.push_log(&format!("launcher: {error}"));
-                                self.phase = phase_of_status(&status);
-                            }
+                        } else {
+                            let error = LaunchError::PrefixInitFailed {
+                                code: status.code(),
+                            };
+                            self.push_log(&format!("launcher: {error}"));
+                            self.phase = phase_of_status(&status);
                         }
-                    } else {
-                        let error = LaunchError::PrefixInitFailed {
-                            code: status.code(),
-                        };
-                        self.push_log(&format!("launcher: {error}"));
+                    }
+                    Phase::Running { .. } => {
+                        self.push_log(&exit_line(&status));
                         self.phase = phase_of_status(&status);
                     }
+                    Phase::Done { .. } => {}
                 }
-                Phase::Running { .. } => {
-                    self.child = None;
-                    self.push_log(&exit_line(&status));
-                    self.phase = phase_of_status(&status);
-                }
-                Phase::Done { .. } => {}
             }
         }
 
@@ -470,7 +512,7 @@ impl ActiveLaunch {
     /// were spawned with `process_group(0)`, so the group id is the child
     /// pid). Falls back to SIGKILL on the direct child if the group is
     /// already gone. The phase moves to `Done` on the next poll that
-    /// observes the exit.
+    /// observes the exit and drains the output.
     pub fn kill(&mut self) {
         let Some(pid) = self.child.as_ref().map(|c| c.id()) else {
             return;
@@ -645,6 +687,8 @@ pub fn start(
             log_lines,
             log_file,
             pending_game: Some(resolved),
+            exited: None,
+            exited_at: None,
         });
     }
 
@@ -661,6 +705,8 @@ pub fn start(
         log_lines,
         log_file,
         pending_game: None,
+        exited: None,
+        exited_at: None,
     })
 }
 
