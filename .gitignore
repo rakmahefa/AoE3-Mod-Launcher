@@ -1,43 +1,8 @@
-## .NET build output
-bin/
-obj/
-# Single-file release builds produced by build-release.ps1; the .exe is
-# ~120 MB and lives at WarsOfLibertyLauncher/publish/Aoe3ModLauncher.exe.
-# It belongs in GitHub Releases, not the repo.
-publish/
-WarsOfLibertyLauncher/publish/
+/target
 
-## User-specific files
-*.user
-*.suo
-*.userprefs
-
-## NuGet
-*.nupkg
-packages/
-
-## VS / Rider
-.vs/
-.idea/
-*.DotSettings.user
-
-## OS
-Thumbs.db
-Desktop.ini
-.DS_Store
-
-## Embedded repos
-Launcher/
-
-## Python bytecode (the catalog template ships CI scripts)
-__pycache__/
-*.pyc
-
-## Testbed evidence: screenshots, videos and the data folder of test runs
-tools/testbed/out/
-tools/testbed/node_modules/
-
-## Local AI agent state (personal permissions & one-off workflow dumps)
-.claude/settings.local.json
-.claude/workflows/
-
+# Intentionally not committed during the API-driven milestone phase (the push
+# path cannot guarantee byte-exact lockfile transfer). The maintainer
+# regenerates and commits it locally when taking over:
+#   cargo generate-lockfile && git add Cargo.lock
+# See docs/BUILDING.md.
+Cargo.lock

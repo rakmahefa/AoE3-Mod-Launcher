@@ -1,0 +1,5 @@
+# Every contributor and CI use the stable channel; dependency versions are
+# resolved per-build until the maintainer commits Cargo.lock (see
+# docs/BUILDING.md).
+[toolchain]
+channel = "stable"
