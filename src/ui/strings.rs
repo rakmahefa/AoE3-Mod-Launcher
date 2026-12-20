@@ -125,6 +125,9 @@ pub const HINT_FOLDER: &str = "the folder containing the mod's age3y.exe";
 
 pub const DLG_NEW_TITLE: &str = "New profile";
 pub const DLG_IMPORT_TITLE: &str = "Import from folder";
+/// Short title-bar text: the full "<name> (<id>)?" question goes in the
+/// dialog body, where it wraps instead of being clipped.
+pub const DLG_REMOVE_TITLE: &str = "Remove profile";
 pub const NOTE_REMOVE_SAFE: &str =
     "This removes the profile entry only \u{2014} game files, mods and Wine prefixes are never touched.";
 pub const NOTE_IMPORT_NONE: &str =

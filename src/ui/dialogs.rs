@@ -124,7 +124,8 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, ids: &[String]) -> DialogAct
             egui::Window::new(strings::DLG_NEW_TITLE)
                 .id(egui::Id::unique("dlg_new_profile"))
                 .open(&mut open)
-                .auto_sized()
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .default_width(440.0)
                 .resizable(false)
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
@@ -158,7 +159,8 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, ids: &[String]) -> DialogAct
             egui::Window::new(strings::DLG_IMPORT_TITLE)
                 .id(egui::Id::unique("dlg_import_folder"))
                 .open(&mut open)
-                .auto_sized()
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .default_width(440.0)
                 .resizable(false)
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
@@ -193,13 +195,19 @@ pub fn show(ui: &mut egui::Ui, dialog: &mut Dialog, ids: &[String]) -> DialogAct
         }
         Dialog::RemoveConfirm { id, name } => {
             let mut open = true;
-            egui::Window::new(strings::remove_profile_title(name, id))
+            egui::Window::new(strings::DLG_REMOVE_TITLE)
                 .id(egui::Id::unique("dlg_remove_profile"))
                 .open(&mut open)
-                .auto_sized()
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .default_width(440.0)
                 .resizable(false)
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
+                    // The full question lives in the body (it wraps); a
+                    // long profile name would otherwise be clipped in the
+                    // title bar — hiding the id the user is confirming.
+                    ui.label(egui::RichText::new(strings::remove_profile_title(name, id)).strong());
+                    ui.add_space(4.0);
                     ui.label(strings::NOTE_REMOVE_SAFE);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {

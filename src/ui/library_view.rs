@@ -99,7 +99,9 @@ pub fn show(
         };
 
         ui.horizontal(|ui| {
-            ui.colored_label(color, marker);
+            // Status marker, sized to be readable at a glance — a plain
+            // 12 px "!" on this dark background was nearly invisible.
+            ui.colored_label(color, egui::RichText::new(marker).strong().size(16.0));
             let line = strings::profile_line(name, id, Some(id) == active.as_ref());
             if ui.selectable_label(false, line).clicked() {
                 action = LibraryAction::OpenInEditor(id.clone());
@@ -127,12 +129,15 @@ pub fn show(
             });
         });
 
-        // Status line: when did this profile last run?
+        // Status line: when did this profile last run? Indented so it
+        // sits under the profile name, not under the status marker.
         let last = match profile.last_launched {
             Some(secs) => strings::last_launched(now, secs),
             None => strings::NEVER_LAUNCHED.to_owned(),
         };
-        ui.label(egui::RichText::new(last).weak());
+        ui.indent(egui::Id::unique((id.as_str(), "last_launched")), |ui| {
+            ui.label(egui::RichText::new(last).weak());
+        });
         ui.add_space(4.0);
     }
 

@@ -21,7 +21,7 @@ use eframe::egui;
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([980.0, 660.0])
+            .with_inner_size([1060.0, 720.0])
             .with_min_inner_size([760.0, 480.0]),
         ..Default::default()
     };

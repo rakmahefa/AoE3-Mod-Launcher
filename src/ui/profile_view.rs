@@ -286,13 +286,17 @@ fn environment_section(ui: &mut egui::Ui, profile: &mut Profile) -> bool {
             ui.add(
                 egui::TextEdit::singleline(&mut new_key)
                     .hint_text(strings::HINT_ENV_KEY)
-                    .desired_width(160.0),
+                    .desired_width(240.0),
             );
             ui.label("=");
+            // Leave room for the Remove button: in this non-wrapping
+            // horizontal, a value field sized to the full remainder
+            // pushes the button past the edge (it silently vanished).
+            let value_width = (ui.available_width() - 92.0).max(140.0);
             ui.add(
                 egui::TextEdit::singleline(&mut new_value)
                     .hint_text(strings::HINT_ENV_VALUE)
-                    .desired_width(ui.available_width().max(160.0)),
+                    .desired_width(value_width),
             );
             if ui.small_button(strings::BTN_REMOVE).clicked() {
                 remove = true;

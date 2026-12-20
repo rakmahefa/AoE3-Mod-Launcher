@@ -433,6 +433,10 @@ impl LauncherApp {
         // visible above.
         let (dirty, action) = egui::ScrollArea::vertical()
             .id_salt("settings_editor")
+            // The four-section editor is almost always taller than the
+            // window — keep the scrollbar visible so the user knows there
+            // is more below the fold.
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| match loaded.config.profiles.get_mut(&selected) {
                 Some(profile) => {
                     let profile_issues: Vec<ValidationIssue> = self
