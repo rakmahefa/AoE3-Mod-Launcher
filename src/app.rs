@@ -14,7 +14,9 @@ use std::path::PathBuf;
 use eframe::egui;
 
 use crate::config::{Config, LoadedConfig, ValidationIssue};
-use crate::ui::{launch_view, profile_view, strings};
+use crate::launcher::{self, ActiveLaunch, LaunchOptions, Phase};
+use crate::ui::launch_view::{self, LaunchAction};
+use crate::ui::{profile_view, strings};
 
 /// The selected main tab.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,9 +53,11 @@ pub struct LauncherApp {
     config_error: Option<String>,
     /// Profile id currently edited in the Settings tab.
     selected_profile: Option<String>,
-    /// True after a Launch-button click, until the next edit — M3 shows the
-    /// dry-run note; M4 will spawn instead.
-    launch_note: bool,
+    /// The live (or just-finished) launch, M4 — one at a time. Kept after
+    /// `Done` so the log stays readable until the next launch.
+    active_launch: Option<ActiveLaunch>,
+    /// Launch-time error (resolve/spawn failure) — red line above the log.
+    launch_error: Option<String>,
 }
 
 impl LauncherApp {
@@ -73,7 +77,8 @@ impl LauncherApp {
             issues,
             config_error: error,
             selected_profile: None,
-            launch_note: false,
+            active_launch: None,
+            launch_error: None,
         }
     }
 
@@ -103,6 +108,17 @@ impl LauncherApp {
 
 impl eframe::App for LauncherApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Live launch bookkeeping (M4): drain output lines / advance the
+        // phase machine every frame, and keep repainting while it runs so
+        // the log pane streams (egui otherwise repaints on input only).
+        if let Some(launch) = self.active_launch.as_mut() {
+            launch.poll();
+            if !matches!(launch.phase(), Phase::Done { .. }) {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(150));
+            }
+        }
+
         // Reload on external change: a stat per frame, and egui only
         // repaints on interaction. Our own writes go through
         // save_and_refresh, which refreshes the mtime — no fight.
@@ -265,7 +281,7 @@ impl LauncherApp {
         // The editor (four sections + launch area) is taller than the
         // window on small screens — scroll it, with the picker staying
         // visible above.
-        let (dirty, launch_clicked) = egui::ScrollArea::vertical()
+        let (dirty, action) = egui::ScrollArea::vertical()
             .id_salt("settings_editor")
             .show(ui, |ui| match loaded.config.profiles.get_mut(&selected) {
                 Some(profile) => {
@@ -276,31 +292,61 @@ impl LauncherApp {
                         .cloned()
                         .collect();
                     let dirty = profile_view::show(ui, profile, &profile_issues);
-                    let launch_clicked = launch_view::show(ui, &selected, profile);
-                    (dirty, launch_clicked)
+                    let action =
+                        launch_view::show(ui, &selected, profile, self.active_launch.as_ref());
+                    (dirty, action)
                 }
                 None => {
                     ui.label(strings::NOTE_PICK_PROFILE);
-                    (false, false)
+                    (false, LaunchAction::Nothing)
                 }
             })
             .inner;
 
+        // Handle the launch action while `loaded` is still a local — the
+        // engine needs the profile data.
+        match action {
+            LaunchAction::Start => {
+                let busy = self
+                    .active_launch
+                    .as_ref()
+                    .is_some_and(|l| !matches!(l.phase(), Phase::Done { .. }));
+                if busy {
+                    // The button is disabled while busy; belt and braces.
+                } else if let Some(profile) = loaded.config.profiles.get(&selected) {
+                    let options = LaunchOptions {
+                        path: None, // real launches use the process PATH
+                        log_lines: loaded.config.ui.log_lines,
+                        log_dir: crate::paths::logs_dir(),
+                    };
+                    match launcher::start(&selected, profile, &options) {
+                        Ok(launch) => {
+                            self.active_launch = Some(launch);
+                            self.launch_error = None;
+                        }
+                        Err(e) => self.launch_error = Some(e.to_string()),
+                    }
+                }
+            }
+            LaunchAction::Kill => {
+                if let Some(launch) = self.active_launch.as_mut() {
+                    launch.kill();
+                }
+            }
+            LaunchAction::Nothing => {}
+        }
+
         self.loaded = Some(loaded);
 
-        if launch_clicked {
-            self.launch_note = true;
-        }
-        if self.launch_note {
-            ui.add_space(4.0);
-            ui.label(strings::NOTE_DRYRUN);
-        }
         if dirty {
-            self.launch_note = false;
             self.save_and_refresh();
         }
         if let Some(err) = &self.config_error {
             ui.colored_label(egui::Color32::RED, strings::config_error(err));
+        }
+        if let Some(err) = &self.launch_error {
+            ui.add_space(4.0);
+            ui.colored_label(egui::Color32::RED, strings::launch_error(err));
         }
     }
 
