@@ -6,6 +6,10 @@
 # for this branch); this one exists so a change that broke the port is
 # caught by the push, not by the player.
 #
+# A green run also does a `cargo build --release` and publishes the
+# binary as a downloadable artifact (a smoke-test build, not a packaged
+# release — see MILESTONES.md M6 for real packaging).
+#
 # Cargo.lock is intentionally not committed during the API-driven
 # milestone phase (see docs/BUILDING.md), so dependency versions are
 # resolved per build until the maintainer commits it.
@@ -60,3 +64,14 @@ jobs:
 
       - name: Test
         run: cargo test
+
+      - name: Build (release)
+        run: cargo build --release
+
+      - name: Upload the release binary as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoe3-mod-launcher-linux-x64
+          path: target/release/aoe3-mod-launcher
+          if-no-files-found: error
+          retention-days: 14
