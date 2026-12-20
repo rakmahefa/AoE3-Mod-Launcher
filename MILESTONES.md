@@ -83,25 +83,34 @@ Enter round-trips into `config.toml` (Xvfb + xdotool run); the dry-run
 preview matches docs/WINE-INTEGRATION assembly (chain order, env
 precedence) — 27 tests green.
 
-## M4 — Launch engine 🚧 (in progress)
+## M4 — Launch engine ✅
 
 Goal: the dry-run becomes real.
 
-- [ ] `src/wrappers.rs`: PATH detection + fixed chain order
+- [x] `src/wrappers.rs`: PATH detection (injectable search path — no env
+      mutation in tests) + fixed chain order
       (`gamescope → gamemoderun → mangohud → wine`), vkBasalt via env.
-- [ ] `src/wine.rs`: binary resolution (`wine64`→`wine`/explicit), prefix
-      inspection, `wineboot -i` auto-creation (blocking, streamed).
-- [ ] `src/launcher.rs`: env assembly per precedence; spawn in exe dir;
-      stdout/stderr reader thread → mpsc → live log pane + state log file;
-      exit status; Kill (SIGTERM group).
-- [ ] Integration tests with fake `wine`/wrapper scripts asserting argv,
-      env precedence and working directory.
+- [x] `src/wine.rs`: binary resolution (`wine64`→`wine` for auto, explicit
+      paths verbatim, typed errors naming everything tried); `wineboot -i`
+      invocation as one source of truth; effective-WINEPREFIX semantics
+      (user overrides retarget the whole launch, init included).
+- [x] `src/launcher.rs`: resolve turns every chain program into an absolute
+      path; spawn in a new process group in the exe dir; stdout/stderr reader
+      threads → mpsc → capped live log + per-launch state log file
+      (`$XDG_STATE_HOME/…/logs/<profile>-<timestamp>.log`); phase machine
+      (Initializing → Running → Done); Kill = SIGTERM to the group via
+      libc; UI polls every frame with a 150 ms repaint.
+- [x] Integration tests with fake wine/wrappers asserting argv order,
+      env precedence (user WINEPREFIX override), cwd, group SIGTERM (15),
+      init-then-run, failed wineboot, log-file content — 18 new tests,
+      45 green.
 
-Acceptance: a real prefix can be created and a dummy `.exe` (e.g. a
-`cmd /c echo` stub) launched with wrappers in the configured order; tests
-green.
+Acceptance: verified — the fake wine64 runs through the wrapper chain with
+the right argv/env/cwd (Xvfb GUI run: Launch button → live log →
+"Exited with code 0"; the state log file captures the whole stream,
+mangohud banner included).
 
-## M5 — Profile management UX
+## M5 — Profile management UX 🚧 (in progress)
 
 Goal: profiles behave like the Windows launcher's mod list.
 

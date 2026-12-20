@@ -83,8 +83,15 @@ pub const LABEL_PLAN: &str = "Dry-run plan (exact command):";
 pub const BTN_LAUNCH: &str = "Launch";
 pub const NOTE_INIT_PREFIX: &str =
     "Wine prefix missing — it will be created (wineboot -i) before launch.";
-pub const NOTE_DRYRUN: &str =
-    "Dry-run built — the launch engine (M4) will execute this exact command.";
+
+// ---------------------------------------------------------------------------
+// M4 — live launch
+// ---------------------------------------------------------------------------
+
+pub const BTN_KILL: &str = "Kill";
+pub const HEADING_OUTPUT: &str = "Live output";
+pub const STATUS_INITIALIZING: &str = "Initializing the Wine prefix (wineboot -i)…";
+pub const ERR_LAUNCH: &str = "Launch failed:";
 
 // ---------------------------------------------------------------------------
 // Library profile rows
@@ -115,6 +122,16 @@ pub fn profile_line(name: &str, id: &str, active: bool) -> String {
 /// "N error(s), M warning(s)" — the validation snapshot headline.
 pub fn validation_summary(errors: usize, warnings: usize) -> String {
     format!("{errors} error(s), {warnings} warning(s)")
+}
+
+/// "Running — pid N" — the live status line while the game is up.
+pub fn status_running(pid: u32) -> String {
+    format!("Running — pid {pid}")
+}
+
+/// "<ERR_LAUNCH> <message>" — launch-time failure line.
+pub fn launch_error(message: &str) -> String {
+    format!("{ERR_LAUNCH} {message}")
 }
 
 /// "<ERR_PREFIX> <message>" — sticky config error line.
