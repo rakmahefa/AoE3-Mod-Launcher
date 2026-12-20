@@ -59,23 +59,31 @@ Goal: the four entries, as data, fully working.
 
 Acceptance: config persists, survives restart, validates; all tests green.
 
-## M3 — Launcher GUI 🚧 (in progress)
+## M3 — Launcher GUI ✅
 
 Goal: the four entries, editable in egui.
 
-- [ ] `src/app.rs`: tab bar — Library (profiles) / Settings / About.
-- [ ] `src/ui/profile_view.rs`: the four sections as documented —
+- [x] `src/app.rs`: tab bar — Library (profiles, click-to-edit) / Settings /
+      About.
+- [x] `src/ui/profile_view.rs`: the four sections as documented —
       executable (+ args), wine prefix (+ binary/arch/auto-create),
       wrappers (4 toggles + gamescope args), env table (add/edit/remove rows).
-- [ ] Live validation feedback (red paths, missing-wine notice).
-- [ ] Save/dirty state indicator; save on change (write-through).
-- [ ] `src/ui/launch_view.rs`: big Launch button building a **dry-run
-      LaunchPlan preview** (exact command shown) — execution comes in M4.
+- [x] Live validation feedback (per-section colored issues; red/yellow
+      profile markers in the Library).
+- [x] Save/dirty state indicator; write-through save on change
+      (`save_and_refresh`), save failures surface as the sticky config error.
+- [x] `src/launcher.rs` + `src/ui/launch_view.rs`: big Launch button +
+      **dry-run LaunchPlan preview** (exact command, live) — execution comes
+      in M4.
+- [x] Editor scrollable (four sections exceed the window on small
+      screens) — caught by the Xvfb visual check.
 
-Acceptance: editing the GUI round-trips into `config.toml` exactly as
-documented; plan preview matches docs/WINE-INTEGRATION assembly.
+Acceptance: verified end-to-end — clicking a field, typing and pressing
+Enter round-trips into `config.toml` (Xvfb + xdotool run); the dry-run
+preview matches docs/WINE-INTEGRATION assembly (chain order, env
+precedence) — 27 tests green.
 
-## M4 — Launch engine
+## M4 — Launch engine 🚧 (in progress)
 
 Goal: the dry-run becomes real.
 

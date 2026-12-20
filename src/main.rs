@@ -7,6 +7,7 @@
 
 mod app;
 mod config;
+mod launcher;
 mod paths;
 mod ui;
 

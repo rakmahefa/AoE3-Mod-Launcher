@@ -1,10 +1,9 @@
 //! Top-level egui shell: title bar, main tabs, bodies.
 //!
-//! Since M2 the shell is wired to the configuration engine: the config is
-//! loaded at startup, reloaded when the file changes on disk, and the
-//! Library/About tabs surface what the engine knows. Real editing of the
-//! four entries (executable, Wine prefix, wrappers, env vars) arrives with
-//! the launcher GUI in M3.
+//! Since M3 the four entries are editable: the Library lists the profiles
+//! (click one to open it in Settings), the Settings tab is the profile
+//! editor ([`profile_view`]) plus the launch area ([`launch_view`]), and
+//! every change persists through the write-through save ([`Self::save_and_refresh`]).
 //!
 //! egui 0.38 note: `eframe::App::ui` hands us a root [`egui::Ui`] and panels
 //! ([`egui::Panel`], [`egui::CentralPanel`]) are shown *inside* it
@@ -15,7 +14,7 @@ use std::path::PathBuf;
 use eframe::egui;
 
 use crate::config::{Config, LoadedConfig, ValidationIssue};
-use crate::ui::strings;
+use crate::ui::{launch_view, profile_view, strings};
 
 /// The selected main tab.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,18 +37,23 @@ impl Tab {
 /// The egui application state.
 ///
 /// The config lives in [`Self::loaded`] as the single source of truth for
-/// what the UI shows; edits (M3) mutate it and save through
-/// [`Config::save`].
+/// what the UI shows and edits; changes are saved immediately (write-through)
+/// and the file is reloaded when it changes on disk.
 pub struct LauncherApp {
     tab: Tab,
     config_path: Option<PathBuf>,
     loaded: Option<LoadedConfig>,
-    /// Validation snapshot, recomputed whenever the config is (re)loaded —
-    /// not per frame; it touches the filesystem.
+    /// Validation snapshot, recomputed whenever the config is (re)loaded or
+    /// saved — not per frame; it touches the filesystem.
     issues: Vec<ValidationIssue>,
-    /// Sticky, human-readable config error (load/bootstrap failure, or a
-    /// reload that started failing). Cleared on the next successful load.
+    /// Sticky, human-readable config error (load/save failure). Cleared on
+    /// the next successful load.
     config_error: Option<String>,
+    /// Profile id currently edited in the Settings tab.
+    selected_profile: Option<String>,
+    /// True after a Launch-button click, until the next edit — M3 shows the
+    /// dry-run note; M4 will spawn instead.
+    launch_note: bool,
 }
 
 impl LauncherApp {
@@ -68,15 +72,40 @@ impl LauncherApp {
             loaded,
             issues,
             config_error: error,
+            selected_profile: None,
+            launch_note: false,
+        }
+    }
+
+    /// Write-through persistence: save, reload (keeps mtime honest so the
+    /// stale check does not fight our own writes), revalidate. Save failures
+    /// surface as the sticky config error — that is the "dirty" state.
+    fn save_and_refresh(&mut self) {
+        let Some(path) = self.config_path.clone() else {
+            return;
+        };
+        let Some(config) = self.loaded.as_ref().map(|l| l.config.clone()) else {
+            return;
+        };
+        match config.save(&path) {
+            Ok(()) => match Config::load(&path) {
+                Ok(fresh) => {
+                    self.issues = fresh.config.validate();
+                    self.loaded = Some(fresh);
+                    self.config_error = None;
+                }
+                Err(e) => self.config_error = Some(e.to_string()),
+            },
+            Err(e) => self.config_error = Some(e.to_string()),
         }
     }
 }
 
 impl eframe::App for LauncherApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // Reload on external change (M2 acceptance): a stat per frame, and
-        // egui only repaints on interaction. Our own future saves (M3)
-        // bump the mtime and reload identical content once — harmless.
+        // Reload on external change: a stat per frame, and egui only
+        // repaints on interaction. Our own writes go through
+        // save_and_refresh, which refreshes the mtime — no fight.
         let stale = match (&self.config_path, &self.loaded) {
             (Some(path), Some(loaded)) => loaded.is_stale(path),
             _ => false,
@@ -122,20 +151,15 @@ impl eframe::App for LauncherApp {
         // Body per tab.
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Library => self.library(ui),
-            Tab::Settings => {
-                ui.heading(strings::TAB_SETTINGS);
-                ui.add_space(8.0);
-                ui.label(strings::PLACEHOLDER_SETTINGS);
-            }
+            Tab::Settings => self.settings(ui),
             Tab::About => self.about(ui),
         });
     }
 }
 
 impl LauncherApp {
-    /// Library: the profile list from the config (read-only in M2; the
-    /// four-entry editor arrives in M3, management in M5).
-    fn library(&self, ui: &mut egui::Ui) {
+    /// Library: the profile list — click a row to edit it in Settings.
+    fn library(&mut self, ui: &mut egui::Ui) {
         ui.heading(strings::TAB_LIBRARY);
         ui.add_space(8.0);
 
@@ -156,15 +180,127 @@ impl LauncherApp {
                     } else {
                         profile.display_name.as_str()
                     };
-                    ui.label(strings::profile_line(name, id, Some(id) == active.as_ref()));
+
+                    // Issue marker for this profile: blocking > warning > clean.
+                    let blocking = self
+                        .issues
+                        .iter()
+                        .any(|i| i.is_blocking() && i.profile.as_deref() == Some(id.as_str()));
+                    let warning = !blocking
+                        && self
+                            .issues
+                            .iter()
+                            .any(|i| i.profile.as_deref() == Some(id.as_str()));
+                    let (marker, color) = if blocking {
+                        (strings::MARK_BLOCKING, egui::Color32::RED)
+                    } else if warning {
+                        (strings::MARK_WARNINGS, egui::Color32::YELLOW)
+                    } else {
+                        (strings::MARK_CLEAN, egui::Color32::GREEN)
+                    };
+
+                    ui.horizontal(|ui| {
+                        ui.colored_label(color, marker);
+                        let line = strings::profile_line(name, id, Some(id) == active.as_ref());
+                        if ui.selectable_label(false, line).clicked() {
+                            self.selected_profile = Some(id.clone());
+                            self.tab = Tab::Settings;
+                        }
+                    });
                 }
 
                 ui.add_space(6.0);
-                ui.label(strings::NOTE_LIBRARY_READONLY);
+                ui.label(strings::NOTE_LIBRARY_CLICK);
             }
             None => {
                 ui.colored_label(egui::Color32::RED, strings::CONFIG_UNAVAILABLE);
             }
+        }
+    }
+
+    /// Settings: profile picker + the four-section editor + the launch area.
+    ///
+    /// The loaded config is taken out of `self` for the duration of the
+    /// frame's editing (single mutable owner), put back, and — when anything
+    /// changed — persisted through the write-through save.
+    fn settings(&mut self, ui: &mut egui::Ui) {
+        let Some(mut loaded) = self.loaded.take() else {
+            ui.colored_label(egui::Color32::RED, strings::CONFIG_UNAVAILABLE);
+            return;
+        };
+
+        ui.heading(strings::TAB_SETTINGS);
+        ui.add_space(6.0);
+
+        // Keep the selection valid; default to the active profile.
+        if self
+            .selected_profile
+            .as_ref()
+            .is_none_or(|id| !loaded.config.profiles.contains_key(id))
+        {
+            self.selected_profile = loaded.config.active_profile_id();
+        }
+
+        // Profile picker (plain locals — no borrow juggling).
+        let mut selected = self.selected_profile.clone().unwrap_or_default();
+        let ids: Vec<String> = loaded.config.profiles.keys().cloned().collect();
+        ui.horizontal(|ui| {
+            ui.label(strings::LABEL_PROFILE);
+            egui::ComboBox::from_id_salt("profile_picker")
+                .selected_text(selected.clone())
+                .show_ui(ui, |ui| {
+                    for id in &ids {
+                        if ui.selectable_label(selected == *id, id.as_str()).clicked() {
+                            selected = id.clone();
+                        }
+                    }
+                });
+        });
+        self.selected_profile = Some(selected.clone());
+
+        ui.add_space(2.0);
+        ui.label(strings::NOTE_SETTINGS_EDITING);
+        ui.add_space(6.0);
+
+        // The editor (four sections + launch area) is taller than the
+        // window on small screens — scroll it, with the picker staying
+        // visible above.
+        let (dirty, launch_clicked) = egui::ScrollArea::vertical()
+            .id_salt("settings_editor")
+            .show(ui, |ui| match loaded.config.profiles.get_mut(&selected) {
+                Some(profile) => {
+                    let profile_issues: Vec<ValidationIssue> = self
+                        .issues
+                        .iter()
+                        .filter(|i| i.profile.as_deref() == Some(selected.as_str()))
+                        .cloned()
+                        .collect();
+                    let dirty = profile_view::show(ui, profile, &profile_issues);
+                    let launch_clicked = launch_view::show(ui, &selected, profile);
+                    (dirty, launch_clicked)
+                }
+                None => {
+                    ui.label(strings::NOTE_PICK_PROFILE);
+                    (false, false)
+                }
+            })
+            .inner;
+
+        self.loaded = Some(loaded);
+
+        if launch_clicked {
+            self.launch_note = true;
+        }
+        if self.launch_note {
+            ui.add_space(4.0);
+            ui.label(strings::NOTE_DRYRUN);
+        }
+        if dirty {
+            self.launch_note = false;
+            self.save_and_refresh();
+        }
+        if let Some(err) = &self.config_error {
+            ui.colored_label(egui::Color32::RED, strings::config_error(err));
         }
     }
 

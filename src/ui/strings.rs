@@ -18,11 +18,8 @@ pub const TAB_ABOUT: &str = "About";
 
 pub const MARK_ACTIVE: &str = "• active";
 
-pub const NOTE_LIBRARY_READONLY: &str =
-    "Read-only view in M2 — editing the four entries arrives with the launcher GUI (M3).";
-
-pub const PLACEHOLDER_SETTINGS: &str = "The four profile entries — executable, Wine prefix, \
-wrappers, environment variables — will be edited here (M3).";
+pub const NOTE_LIBRARY_CLICK: &str =
+    "Click a profile to edit its four entries (executable, Wine prefix, wrappers, env vars).";
 
 pub const PLACEHOLDER_ABOUT: &str = "AoE3 Mod Launcher — Linux port.\n\
 Rust + egui; the game runs through Wine.\n\
@@ -37,6 +34,65 @@ pub const CONFIG_UNAVAILABLE: &str =
 pub const CONFIG_DIR_NONE: &str = "No config directory on this platform.";
 
 pub const ERR_PREFIX: &str = "Configuration error:";
+
+// ---------------------------------------------------------------------------
+// M3 — profile editor (the four sections)
+// ---------------------------------------------------------------------------
+
+pub const LABEL_PROFILE: &str = "Profile:";
+pub const NOTE_SETTINGS_EDITING: &str =
+    "Changes are saved to config.toml as you type (write-through), and the file reloads if you edit it by hand.";
+pub const NOTE_PICK_PROFILE: &str = "No profile to edit.";
+
+pub const SECTION_GAME: &str = "Game";
+pub const LABEL_EXECUTABLE: &str = "Executable:";
+pub const HINT_EXECUTABLE: &str = "path to the Windows .exe run through Wine";
+pub const LABEL_ARGS: &str = "Arguments:";
+pub const HINT_ARGS: &str = "space-separated, e.g. -novsync";
+
+pub const SECTION_WINE: &str = "Wine";
+pub const LABEL_BINARY: &str = "Wine binary:";
+pub const HINT_BINARY: &str = "auto = wine64 then wine from PATH, or an absolute path";
+pub const LABEL_PREFIX: &str = "Prefix (WINEPREFIX):";
+pub const HINT_PREFIX: &str = "one prefix per profile is recommended";
+pub const LABEL_ARCH: &str = "Architecture:";
+pub const LABEL_AUTO_CREATE: &str = "Create the prefix automatically (wineboot -i) when missing";
+
+pub const SECTION_WRAPPERS: &str = "Wrappers";
+pub const LABEL_MANGOHUD: &str = "MangoHud";
+pub const LABEL_GAMEMODE: &str = "GameMode";
+pub const LABEL_GAMESCOPE: &str = "gamescope";
+pub const LABEL_VKBASALT: &str = "vkBasalt (ENABLE_VKBASALT=1)";
+pub const LABEL_GAMESCOPE_ARGS: &str = "gamescope arguments:";
+pub const HINT_GAMESCOPE_ARGS: &str = "e.g. -w 1920 -h 1080";
+
+pub const SECTION_ENV: &str = "Environment variables";
+pub const NOTE_ENV_ORDER: &str =
+    "Injected into the game process last — user variables always win (even over WINEPREFIX).";
+pub const HINT_ENV_KEY: &str = "KEY";
+pub const HINT_ENV_VALUE: &str = "value";
+pub const BTN_REMOVE: &str = "Remove";
+pub const BTN_ADD_ENV: &str = "Add variable";
+
+// ---------------------------------------------------------------------------
+// M3 — launch view
+// ---------------------------------------------------------------------------
+
+pub const LAUNCH_HEADING: &str = "Launch";
+pub const LABEL_PLAN: &str = "Dry-run plan (exact command):";
+pub const BTN_LAUNCH: &str = "Launch";
+pub const NOTE_INIT_PREFIX: &str =
+    "Wine prefix missing — it will be created (wineboot -i) before launch.";
+pub const NOTE_DRYRUN: &str =
+    "Dry-run built — the launch engine (M4) will execute this exact command.";
+
+// ---------------------------------------------------------------------------
+// Library profile rows
+// ---------------------------------------------------------------------------
+
+pub const MARK_BLOCKING: &str = "!";
+pub const MARK_WARNINGS: &str = "?";
+pub const MARK_CLEAN: &str = "•";
 
 // ---------------------------------------------------------------------------
 // Sentences built at runtime (format strings live here too, not at call sites)
